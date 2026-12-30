@@ -1,0 +1,59 @@
+name: Compilar IPA iOS
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Usamos macos-latest (Apple Silicon) en lugar de macos-15-intel para evitar filas
+    runs-on: macos-latest
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar Capacitor y preparar proyecto web
+        run: |
+          mkdir -p www
+          if [ -f "index.html" ]; then
+            cp -r index.html *.js *.css *.png *.jpg *.mp3 *.wav www/ 2>/dev/null || true
+          fi
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/ios
+          npx cap init "Cachi" "com.sergio.cachi" --web-dir=www
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Compilar app sin firmar con Xcode
+        run: |
+          cd ios/App
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Empaquetar archivo .ipa
+        run: |
+          mkdir -p Payload
+          cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r Cachi.ipa Payload
+
+      - name: Subir .ipa para descargar
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cachi-iOS-IPA
+          path: Cachi.ipa
